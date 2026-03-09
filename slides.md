@@ -124,53 +124,54 @@ Example entry:
 ## **DataHeader** + **DataHeaderForm** (persistent)
 
 <style scoped>
-table { font-size: 0.65em; }
+table { font-size: 0.62em; }
 th, td { padding: 2px 6px; }
+p, li { font-size: 0.78em; }
 </style>
 
-**DataHeader** — per-event record of all DataObjects written by `AthenaOutputStream`. One entry per event in `POOLContainer`.
+**DataHeader** — per-event record; one entry per event in `POOLContainer`
 
 | Field | What it stores | Example |
 |-------|---------------|---------|
 | `m_shortElements` | indices into DHForm object records (4 B each) | `[0, 1, 2, 3, ...]` |
-| `m_fullElements` | full references for cross-file provenance (16 B) | `{dbIdx=1, objIdx=5, oid2=42}` |
-| `m_commonOID2` | event-level OID (which entry in the container) | `7` |
-| `m_provenanceSize` | separates current objects from provenance chain | `3` (first 3 are provenance) |
+| `m_fullElements` | full refs for cross-file provenance (16 B) | `{dbIdx=1, objIdx=5, oid2=42}` |
+| `m_commonOID2` | event-level OID (entry in the container) | `7` |
+| `m_provenanceSize` | separates current objects from provenance | `3` (first 3 are provenance) |
 | `m_dhFormToken` | reference to its DataHeaderForm | `[DB=...][CNT=POOLContainerForm...]` |
 
-**DataHeaderForm** — per-file dictionary (one or more entries) shared by all DataHeaders. Stored in `POOLContainerForm`.
+**DataHeaderForm** — per-file dictionary (one or more entries) in `POOLContainerForm`
 
 | Field | What it stores | Example |
 |-------|---------------|---------|
-| `m_objRecords` | one per object type: POOL GUID, container, SG key, ClassID | `{guid, "CollectionTree(...)", "Jets", 1234}` |
+| `m_objRecords` | per object type: POOL GUID, container, SG key, ClassID | `{guid, "CollectionTree(...)", "Jets", 1234}` |
 | `m_objSymLinks` | symlinked ClassIDs per object | `{[40774348, 222376821]}` |
-| `m_objHashes` | ElementLink host container hashes per object | `{[0x1a2b3c4d]}` |
-| `m_dbRecords` | referenced databases (file GUIDs + technology) | `{fid="A1B2...", tech=0x203}` |
+| `m_objHashes` | ElementLink host container hashes | `{[0x1a2b3c4d]}` |
+| `m_dbRecords` | referenced databases (file GUIDs + tech) | `{fid="A1B2...", tech=0x203}` |
 | `m_processTag` | stream tag | `"StreamAOD"` |
 
-- New DHForm entry written only when container set changes (`m_modified` flag)
-- `OneDataHeaderForm` mode (new): guarantees a single DHForm per stream, written at end-of-job
+- New DHForm entry only when container set changes (`m_modified` flag)
+- `OneDataHeaderForm` mode: guarantees single DHForm per stream, written at end-of-job
 
 ---
 
 ## **##Params**, **EventStreamInfo**, **EventFormat**, **EventTag**
 
 <style scoped>
-table { font-size: 0.75em; }
-th, td { padding: 4px 10px; }
-p { font-size: 0.72em; }
+table { font-size: 0.82em; }
+th, td { padding: 4px 12px; }
+p, li { font-size: 0.82em; }
 </style>
 
 | Structure | Granularity | Content | Redundant with |
 |-----------|------------|---------|----------------|
 | **##Params** | per-file | 4 key-value pairs: `FID`, `PFN`, `POOL_VSN`, `FORMAT_VSN` | **DHForm** (FID) |
-| **EventStreamInfo** | per-file | event count, run/LB sets¹, processing tags, item list | **DH** + `xAOD::EventInfo` |
-| **EventFormat** | per-file | `{branchName, className², parentName, hash}` per type | **DHForm** (partial) |
+| **EventStreamInfo** | per-file | event count, run/LB sets, processing tags, item list | **DH** + `xAOD::EventInfo` |
+| **EventFormat** | per-file | `{branchName, className, parentName, hash}` per type | **DHForm** (partial) |
 | **EventTag** | per-event | Token + EventInfo attributes + `index_ref` | **DH** + `xAOD::EventInfo` |
 
-1. run↔LB associations lost (stored as separate sets)
-2. `className` from `IClassIDSvc`, not from ##Shapes; needed for standalone xAOD access (`TEvent`/`REvent`)
-3. TAG-based event selection not used in production
+- run↔LB associations lost (stored as separate sets)
+- `className` from `IClassIDSvc`, not from ##Shapes; needed for standalone xAOD access (`TEvent`/`REvent`)
+- TAG-based event selection not used in production
 
 ---
 layout: center
@@ -236,15 +237,18 @@ Measured on [ART nightly](https://atlas-art-data.web.cern.ch/atlas-art-data/grid
 
 **##Shapes** = class types in file. **DH/evt** = raw DataHeader size per event. **Nav zip** = total compressed size of all navigation containers (##Shapes + ##Links + ##Params + DH + DHForm + MetaDataHdr/Form + EventTag).
 
-Source: [ART nightly tests](https://atlas-art-data.web.cern.ch/atlas-art-data/grid-output/main/Athena/x86_64-el9-gcc14-opt/2026-03-05T2100/)
-
 ---
 
 ## Storage overhead (scaling)
 
-- **##Links scales with input file count** — each input file's provenance DataHeader carries Tokens with a unique file GUID; `makeLink()` deduplicates by `{DB, CNT, CLID}` hash, so different GUIDs create new entries
-- **Simulation**: provenance chain grows with cascade depth (EVGEN→HITS→RDO→ESD→AOD); each step adds upstream **DataHeader** references via [`propagateProvenance()`](https://gitlab.cern.ch/atlas/athena/-/blob/f826bf7e560/Control/AthenaServices/src/AthenaOutputStreamTool.cxx); overlay doubles provenance (signal + background)
-- **DataHeaderForm** does **not** scale with events — only with the "shape" of the DataHeader (new entry when containers, hashes, or symlinks change)
+- **##Links scales with input file count**
+  - Each input file's provenance DataHeader carries Tokens with a unique file GUID
+  - `makeLink()` deduplicates by `{DB, CNT, CLID}` hash — different GUIDs create new entries
+- **Simulation** — provenance chain grows with cascade depth
+  - EVGEN → HITS → RDO → ESD → AOD; each step adds upstream DH references via [`propagateProvenance()`](https://gitlab.cern.ch/atlas/athena/-/blob/f826bf7e560/Control/AthenaServices/src/AthenaOutputStreamTool.cxx)
+  - Overlay doubles provenance (signal + background)
+- **DataHeaderForm** does **not** scale with events
+  - Only with the "shape" of the DataHeader (new entry when containers, hashes, or symlinks change)
 
 ---
 
@@ -269,7 +273,8 @@ What to change and how
 
 - **Maintenance burden** — ~60 source files, ~8,900 LOC, ~42 classes across 7 packages
 - **Run 4 opportunity** — store navigation metadata in a simpler, unified form
-- **RNTuple transition** — an opportunity to rethink rather than carry forward; new features like [RNTuple attributes](https://indico.cern.ch/event/1488410/contributions/6562809/) (self-contained, self-describing, mergeable metadata) could be leveraged
+- **RNTuple transition** — an opportunity to rethink rather than carry forward
+  - [RNTuple attributes](https://indico.cern.ch/event/1488410/contributions/6562809/): self-contained, self-describing, mergeable metadata
 
 ---
 
@@ -285,7 +290,7 @@ li { font-size: 0.82em; }
 
 | Structure | Action | Rationale |
 |-----------|--------|-----------|
-| **##Shapes** | Drop | Derivable from storage backend ([`ISchemaProvider` prototype](https://gitlab.cern.ch/maszyman/athena/-/commit/c3edbf81997a43084d8e45cd9d17a3ab531a8787)) |
+| **##Shapes** | Drop | Derivable from storage backend (see next slide) |
 | **##Links** | Drop | Redundant with **DataHeaderForm**; `getLink()` unused |
 | **##Params** | Drop | 4 static key-value pairs |
 | **EventStreamInfo** | Drop | Derived from **DataHeader** + EventInfo |
@@ -297,52 +302,54 @@ li { font-size: 0.82em; }
 ## ##Shapes derivation prototype
 
 <style scoped>
-pre { font-size: 0.62em; }
-li { font-size: 0.78em; }
+pre { font-size: 0.58em; }
+li { font-size: 0.75em; }
 </style>
 
-A [prototype](https://gitlab.cern.ch/maszyman/athena/-/commit/c3edbf81997a43084d8e45cd9d17a3ab531a8787) derives shapes in-memory from RNTuple field descriptors via `ISchemaProvider` — no `##Shapes` TTree needed:
-
-```cpp
-// RNTupleSchemaProvider: derive shapes from RNTuple metadata at file open
-const auto& descriptor = reader->GetDescriptor();
-for (const auto& field : descriptor.GetTopLevelFields()) {
-  TypeH typeH = DbReflex::forTypeName(normalizeTypeName(field.GetTypeName()));
-  Guid guid = DbReflex::guid(typeH);
-  const DbTypeInfo* shape = DbTypeInfo::create(guid);
-  m_shapeIdCache[shape->shapeID()] = shape;     // in-memory only
-}
-```
+[Prototype](https://gitlab.cern.ch/maszyman/athena/-/commit/c3edbf81997a43084d8e45cd9d17a3ab531a8787): `DbDatabaseObj::objectShape()` queries an `ISchemaProvider` first, falls back to `##Shapes`:
 
 ```cpp
 // DbDatabaseObj::objectShape(): query provider first, fall back to ##Shapes
 const DbTypeInfo* DbDatabaseObj::objectShape(const Guid& id) {
-  if (m_info) {
-    ISchemaProvider* provider = m_info->schemaProvider();
-    if (provider && provider->canProvideSchema()) {
-      const DbTypeInfo* schema = provider->getSchemaByShapeId(id);
-      if (schema) return schema;
-    }
+  ISchemaProvider* provider = m_info->schemaProvider();
+  if (provider && provider->canProvideSchema()) {
+    const DbTypeInfo* schema = provider->getSchemaByShapeId(id);
+    if (schema) return schema;
   }
   ShapeMap::const_iterator i = m_shapeMap.find(id);  // ##Shapes fallback
-  if (i != m_shapeMap.end()) return (*i).second;
 ```
 
-- Backward compatible: TTree files still read `##Shapes`; RNTuple files derive shapes on-the-fly
-- Validates that `##Shapes` is **derivable** and can be dropped from the file
+```cpp
+// RNTupleSchemaProvider: derive shapes from RNTuple field descriptors
+for (const auto& field : reader->GetDescriptor().GetTopLevelFields()) {
+  TypeH typeH = DbReflex::forTypeName(normalizeTypeName(field.GetTypeName()));
+  Guid guid = DbReflex::guid(typeH);
+  m_shapeIdCache[DbTypeInfo::create(guid)->shapeID()] = shape; // in-memory only
+}
+```
+
+- Backward compatible: TTree files still read `##Shapes`; RNTuple files derive on-the-fly
 
 ---
 
 ## Further ideas
 
 <style scoped>
-li { font-size: 0.78em; }
+li { font-size: 0.85em; }
 </style>
 
-- **Drop EventTag** — TAG-based event selection not used in production; all info already in `xAOD::EventInfo` + **DataHeader**
-- **Content-based event addressing** — replace PID-encoded `index_ref` (branch in every data container, added by `RootTreeIndexContainer`) with `{run, event}` keys; eliminates PID collision risk and need for [`checkIndexRefs.py`](https://gitlab.cern.ch/atlas/athena/-/blob/f826bf7e560/Database/APR/RootStorageSvc/scripts/checkIndexRefs.py)
-- **Event Table** — per-event index with `{run, event}` keys pointing into Object Registry; written incrementally for crash safety
-- **File Summary** — event count, run→LB map, simulation flag; overlaps with `xAOD::FileMetaData` — could extend it rather than create a new structure
+- **Drop EventTag**
+  - TAG-based event selection not used in production
+  - All info already in `xAOD::EventInfo` + **DataHeader**
+- **Content-based event addressing**
+  - Replace PID-encoded `index_ref` (branch in every data container) with `{run, event}` keys
+  - Eliminates PID collision risk and need for [`checkIndexRefs.py`](https://gitlab.cern.ch/atlas/athena/-/blob/f826bf7e560/Database/APR/RootStorageSvc/scripts/checkIndexRefs.py)
+- **Event Table**
+  - Per-event index with `{run, event}` keys pointing into Object Registry
+  - Written incrementally for crash safety
+- **File Summary**
+  - Event count, run→LB map, simulation flag
+  - Overlaps with `xAOD::FileMetaData` — could extend it rather than create a new structure
 
 ---
 
